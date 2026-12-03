@@ -535,11 +535,22 @@ const crypto     = require('crypto');
 
 const app = express();
 app.use(express.json({ limit: '50mb' }));
+const ORIGENES_PERMITIDOS = new Set([
+  'https://liberalmente.app',
+  'https://www.liberalmente.app',
+  'https://v1-5--verdant-cat-f495f8.netlify.app',
+]);
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', 'https://liberalmente.app');
+  const origen = req.headers.origin;
+  if (origen && (ORIGENES_PERMITIDOS.has(origen) || /^https:\/\/[a-z0-9-]+--verdant-cat-f495f8\.netlify\.app$/i.test(origen))) {
+    res.setHeader('Access-Control-Allow-Origin', origen);
+    res.setHeader('Vary', 'Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', 'https://liberalmente.app');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
   const headersSolicitados = req.headers['access-control-request-headers'];
-  res.setHeader('Access-Control-Allow-Headers', headersSolicitados || 'Content-Type, x-worker-secret, x-auditoria-id');
+  res.setHeader('Access-Control-Allow-Headers', headersSolicitados || 'Content-Type, x-worker-secret, x-auditoria-id, x-admin-token');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
