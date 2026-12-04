@@ -4986,7 +4986,7 @@ async function reclamarSiguienteAuditoria() {
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `SELECT a.id, a.pdf_drive_id, c.email AS ciudadano_email
+      `SELECT a.id, a.pdf_drive_id, a.estado_propuesta, c.email AS ciudadano_email
        FROM auditorias a
        JOIN ciudadanos c ON c.id = a.ciudadano_id
        WHERE a.estado = 'pendiente' AND a.procesamiento_iniciado_en IS NULL
@@ -5010,11 +5010,6 @@ async function reclamarSiguienteAuditoria() {
   }
 }
 
-// procesandoEnEstaReplica: protección adicional en memoria — evita que
-// esta misma réplica arranque dos ciclos de cola a la vez si /procesar se
-// llama varias veces seguidas muy rápido. No reemplaza al FOR UPDATE SKIP
-// LOCKED de arriba (esa es la protección real, a nivel de base de datos);
-// esto es solo para no hacer consultas de más dentro del mismo proceso.
 let procesandoEnEstaReplica = false;
 
 async function intentarProcesarSiguiente() {
@@ -5022,17 +5017,15 @@ async function intentarProcesarSiguiente() {
   procesandoEnEstaReplica = true;
   try {
     const siguiente = await reclamarSiguienteAuditoria();
-    if (!siguiente) return; // cola vacía
-    console.log(`   [COLA] Procesando: ${siguiente.id}`);
-    await procesarAuditoria(siguiente.id, siguiente.ciudadano_email, siguiente.pdf_drive_id);
+    if (!siguiente) return;
+    const aprobadaPorAdmin = siguiente.estado_propuesta === 'convertida';
+    console.log(`   [COLA] Procesando: ${siguiente.id}${aprobadaPorAdmin ? ' (propuesta aprobada por admin)' : ''}`);
+    await procesarAuditoria(siguiente.id, siguiente.ciudadano_email, siguiente.pdf_drive_id, aprobadaPorAdmin, aprobadaPorAdmin);
   } catch (err) {
     console.error(`   [COLA] Error:`, err.message);
   } finally {
     procesandoEnEstaReplica = false;
   }
-  // Fuera del finally, sin await: encadena para revisar si quedó algo más
-  // en la cola — después de liberar la bandera de arriba, para no
-  // bloquearse a sí misma.
   intentarProcesarSiguiente().catch(err => console.error(`   [COLA] Error en el siguiente ciclo:`, err.message));
 }
 
@@ -5377,6 +5370,14 @@ async function procesarAuditoria(auditoria_id, ciudadano_email, pdf_drive_id, sa
     console.log(`🏷️  [${auditoria_id}] PASO 4: Extrayendo metadatos...`);
     await actualizarEstado(auditoria_id, 'procesando');
     const metadatos = await extraerMetadatos(textoPDF);
+    const filaPrevTitulo = await db.query(
+	    `SELECT titulo_documento, nombre_archivo, estado_propuesta FROM auditorias WHERE id = $1`,
+	    [auditoria_id]
+	  );
+	  const prevT = filaPrevTitulo.rows[0];
+	  if (prevT?.estado_propuesta === 'convertida' && prevT.titulo_documento && prevT.titulo_documento !== prevT.nombre_archivo && prevT.titulo_documento !== 'Documento sin título') {
+	    metadatos.titulo = prevT.titulo_documento;
+    }
     await db.query(
       `UPDATE auditorias SET titulo_documento = $1, pais = $2, categoria = $3, tipo_instrumento = $4, materia = $5 WHERE id = $6`,
       [metadatos.titulo, metadatos.pais, metadatos.categoria, metadatos.tipoInstrumento, metadatos.materia, auditoria_id]
