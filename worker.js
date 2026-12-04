@@ -566,7 +566,8 @@ const DIRECTORIO_TEMP = '/tmp/acl-worker';
 // URL pública del worker en Railway — usada para armar el link de baja
 // (opt-out) que va en el correo del aviso masivo. Se abre directo en el
 // navegador desde el correo, sin pasar por el frontend. 11 ago 2026.
-const WORKER_URL_PUBLICO = 'https://acl-worker-production.up.railway.app';
+const WORKER_URL_PUBLICO = process.env.WORKER_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'https://acl-worker-production.up.railway.app');
+const SITIO_URL_PUBLICO = (process.env.SITIO_URL || 'https://liberalmente.app').replace(/\/+$/, '');
 
 // ── Verificación de rol Superadmin (2 ago 2026) ──────────────────────────
 function decodificarBase64Url(segmento) {
@@ -2747,7 +2748,7 @@ app.get('/reanudar-auditoria', async (req, res) => {
     // Aviso masivo desactivado — ver nota en procesarAuditoria() PASO 8.5 (19 ago 2026).
 
     console.log(`   [REANUDAR] ✅ [${auditoria_id}] Auditoría completada`);
-    res.type('text/plain').send(`✅ Listo — "${fila.titulo_documento}" quedó completada.\nReporte: ${linkReporte}\nPodcast: ${linkPodcast || '(no se pudo generar)'}\nPresentación: ${linkPresentacion || '(no se pudo generar)'}\nMapa Mental: https://liberalmente.app/auditoria/${auditoria_id}/grafo`);
+    res.type('text/plain').send(`✅ Listo — "${fila.titulo_documento}" quedó completada.\nReporte: ${linkReporte}\nPodcast: ${linkPodcast || '(no se pudo generar)'}\nPresentación: ${linkPresentacion || '(no se pudo generar)'}\nMapa Mental: ${SITIO_URL_PUBLICO}/auditoria/${auditoria_id}/grafo`);
 
   } catch (error) {
     console.error(`   [REANUDAR] ❌ [${auditoria_id}] Error:`, error.message);
@@ -4797,7 +4798,7 @@ async function enviarEmailDocumentoDuplicado(email, duplicado) {
          ${duplicado.link_reporte      ? `<li><a href="${duplicado.link_reporte}">📋 Auditoría (PDF)</a></li>` : ''}
          ${duplicado.link_podcast      ? `<li><a href="${duplicado.link_podcast}">🎙️ Diálogo (mp3)</a></li>` : ''}
          ${duplicado.link_presentacion ? `<li><a href="${duplicado.link_presentacion}">📊 Activismo (PDF)</a></li>` : ''}
-         <li><a href="https://liberalmente.app/auditoria/${duplicado.id}/grafo">🌐 Mapa Mental (Web, Grafo3D interactivo)</a></li>
+         <li><a href="${SITIO_URL_PUBLICO}/auditoria/${duplicado.id}/grafo">🌐 Mapa Mental (Web, Grafo3D interactivo)</a></li>
        </ul>
        <p>Si crees que esto es un error — por ejemplo, si es una versión o reforma distinta del mismo documento — escríbenos desde <a href="https://liberalmente.app/#contacto">nuestro formulario de contacto</a>.</p>
        <p style="font-size:12px;color:#888">Auditoría Cívica Liberal · <a href="https://liberalmente.app">liberalmente.app</a></p>`;
@@ -6063,9 +6064,9 @@ async function enviarEmailFinal(email, nombre, titulo, auditoria_id, links, ciud
 		  ${links.reporte      ? `<li><a href="${links.reporte}">📋 Auditoría (PDF)</a></li>` : ''}
 		  ${links.podcast      ? `<li><a href="${links.podcast}">🎙️ Diálogo </a>(mp3)</li>` : ''}
 		  ${links.presentacion ? `<li><a href="${links.presentacion}">📊 Activismo </a>(PDF)</li>` : ''}
-		  <li><a href="https://liberalmente.app/auditoria/${auditoria_id}/grafo">🌐 Mapa3D (interactivo)</a></li>
+		  <li><a href="${SITIO_URL_PUBLICO}/auditoria/${auditoria_id}/grafo">🌐 Mapa3D (interactivo)</a></li>
         </ul>
-        <p>Accede a todos tus análisis en <a href="https://liberalmente.app/biblioteca">liberalmente.app/biblioteca</a>; y si quieres compartir este correo con otras personas, ¡no dudes en reenviárselos!</p>
+        <p>Accede a todos tus análisis en <a href="${SITIO_URL_PUBLICO}/biblioteca">${SITIO_URL_PUBLICO}/biblioteca</a>; y si quieres compartir este correo con otras personas, ¡no dudes en reenviárselos!</p>
         <p>Saludos,</p>
         <p style="font-size:12px;color:#888">Auditoría Cívica Liberal · <a href="https://liberalmente.app">liberalmente.app</a></p>
 		        ${linkBajaHTML}
@@ -6143,7 +6144,7 @@ async function enviarAvisoAuditoriaATodos(ciudadanoExcluidoId, titulo, auditoria
 		  ${links.reporte      ? `<li><a href="${links.reporte}">📋 Auditoría (PDF)</a></li>` : ''}
 		  ${links.podcast      ? `<li><a href="${links.podcast}">🎙️ Diálogo </a>(mp3)</li>` : ''}
 		  ${links.presentacion ? `<li><a href="${links.presentacion}">📊 Activismo </a>(PDF)</li>` : ''}
-		  <li><a href="https://liberalmente.app/auditoria/${auditoria_id}/grafo">🌐 Mapa3D (interactivo)</a></li>
+		  <li><a href="${SITIO_URL_PUBLICO}/auditoria/${auditoria_id}/grafo">🌐 Mapa3D (interactivo)</a></li>
         </ul>
         <p>Si quieres compartir este correo con otras personas, ¡no dudes en reenviárselos!</p>
         <p>Saludos,</p>
