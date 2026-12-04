@@ -1916,6 +1916,48 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', version: '3.42', timestamp: new Date().toISOString() });
 });
 
+// Reenvía el correo "Tu auditoría está lista" de una auditoría ya completada,
+// reutilizando los links ya guardados en la BD (útil para pruebas o reenvíos al equipo).
+// Opcional: &email_destino=otro@correo.com si quieres mandárselo directo a alguien más.
+app.get('/reenviar-correo-final', async (req, res) => {
+  if (req.query.secret !== WORKER_SECRET) {
+    return res.status(401).type('text/plain').send('No autorizado');
+  }
+  const { auditoria_id, email_destino } = req.query;
+  if (!auditoria_id) {
+    return res.status(400).type('text/plain').send('Falta ?auditoria_id en la URL');
+  }
+  try {
+    const { rows } = await db.query(
+      `SELECT a.titulo_documento, a.estado, a.link_reporte, a.link_podcast, a.link_presentacion,
+              a.ciudadano_id, c.email AS ciudadano_email, c.nombre AS ciudadano_nombre
+       FROM auditorias a
+       LEFT JOIN ciudadanos c ON c.id = a.ciudadano_id
+       WHERE a.id = $1`,
+      [auditoria_id]
+    );
+    if (rows.length === 0) return res.status(404).type('text/plain').send('Auditoría no encontrada.');
+    const fila = rows[0];
+    if (fila.estado !== 'completada') {
+      return res.status(409).type('text/plain').send(`La auditoría no está completada (estado: ${fila.estado}).`);
+    }
+    const destino = (email_destino && email_destino.trim()) || fila.ciudadano_email;
+    const nombre = email_destino ? null : fila.ciudadano_nombre;
+    await enviarEmailFinal(
+      destino,
+      nombre,
+      fila.titulo_documento,
+      auditoria_id,
+      { reporte: fila.link_reporte, podcast: fila.link_podcast, presentacion: fila.link_presentacion },
+      email_destino ? null : fila.ciudadano_id
+    );
+    res.type('text/plain').send(`✅ Correo reenviado a ${destino} con el enlace de Mapa3D apuntando a ${SITIO_URL_PUBLICO}`);
+  } catch (err) {
+    console.error('❌ Error en /reenviar-correo-final:', err.message);
+    res.status(500).type('text/plain').send('Error: ' + err.message);
+  }
+});
+
 // ENDPOINT DE RECUPERACIÓN — regenera solo el Reporte (PDF) de una auditoría
 // ya terminada, sin repetir el análisis de los 39 criterios. Usa el título
 // actual de la base de datos (útil tras corregirlo con el lápiz de Admin).
@@ -2389,7 +2431,7 @@ async function avisarResultadoRegeneracion({ producto, auditoria_id, titulo, ok,
       : `⚠️ Falló la regeneración del ${producto} — ${nombre}`;
     const cuerpo = `<p>${ok ? 'Se regeneró correctamente' : 'No se pudo regenerar'} el <strong>${esc(producto)}</strong> de la auditoría <strong>${esc(nombre)}</strong>.</p>
       <p>${esc(detalle)}</p>
-      <p><a href="https://liberalmente.app/admin/auditorias">Ver en el panel de administración →</a></p>`;
+      <p><a href="${SITIO_URL_PUBLICO}/admin/auditorias">Ver en el panel de administración →</a></p>`;
 
     for (const email of destinatarios) {
       const r = await fetch('https://api.resend.com/emails', {
@@ -5142,7 +5184,7 @@ async function avisarPropuestaAdmitidaAlEquipo(auditoria_id, metadatos) {
       <li><strong>Tipo:</strong> ${escaparHTML(metadatos?.tipoInstrumento || '—')}</li>
       <li><strong>ID:</strong> ${auditoria_id}</li>
     </ul>
-    <p><a href="https://liberalmente.app/admin/auditorias">Ver en el panel de administración →</a></p>`;
+    <p><a href="${SITIO_URL_PUBLICO}/admin/auditorias">Ver en el panel de administración →</a></p>`;
 
   for (const email of destinatarios) {
     const res = await fetch('https://api.resend.com/emails', {
@@ -6266,7 +6308,7 @@ async function enviarEmailErrorInterno(auditoria_id, titulo, mensajeError) {
       <li><strong>Documento:</strong> ${titulo || '(título aún no determinado)'}</li>
       <li><strong>Error:</strong> ${mensajeError}</li>
     </ul>
-    <p><a href="https://liberalmente.app/admin/auditorias">Ver en el panel de administración →</a></p>`;
+    <p><a href="${SITIO_URL_PUBLICO}/admin/auditorias">Ver en el panel de administración →</a></p>`;
 
   for (const email of destinatarios) {
     const res = await fetch('https://api.resend.com/emails', {
