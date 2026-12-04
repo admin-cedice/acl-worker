@@ -79,7 +79,7 @@
 
 'use strict';
 
-const Anthropic = require('@anthropic-ai/sdk');
+const Anthropic = require('./clienteIA');
 
 // ── SUPERADO (28 jul 2026) — normalizarComponentes() ─────────────────────
 const PATRON_ARTICULO  = /^art[íi]culo\s+(\d+)\s*[°ºo]?\s*(\(\s*disposici[oó]n(?:es)?\s+(finales?|transitorias?)[^)]*\))?\s*$/i;

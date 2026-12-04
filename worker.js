@@ -523,7 +523,7 @@ const {
 const express    = require('express');
 const { google } = require('googleapis');
 const { GoogleAuth } = require('google-auth-library');
-const Anthropic  = require('@anthropic-ai/sdk');
+const Anthropic = require('./clienteIA');
 const { Pool }   = require('pg');
 const pptxgen    = require('pptxgenjs');
 const sharp      = require('sharp');
@@ -5414,7 +5414,7 @@ async function procesarAuditoria(auditoria_id, ciudadano_email, pdf_drive_id, sa
     }
 
     console.log(`⏳ [${auditoria_id}] Esperando ventana de rate limit...`);
-    await new Promise(r => setTimeout(r, 90_000));
+    await new Promise(r => setTimeout(r, 5_000));
 
     console.log(`🧠 [${auditoria_id}] PASO 5: Analizando con Claude...`);
     const reporte = await analizarConClaude(textoPDF, config, manualActivo, auditoria_id);

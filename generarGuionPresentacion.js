@@ -37,7 +37,7 @@
 
 'use strict';
 
-const Anthropic = require('@anthropic-ai/sdk');
+const Anthropic = require('./clienteIA');
 const { seleccionarPuntosDestacados } = require('./generarActivismo');
 
 // ── Extraer texto de la respuesta (mismo patrón que worker.js) ──────────────

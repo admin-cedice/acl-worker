@@ -103,7 +103,7 @@
 // respaldo en calcularAlineacionParaSeleccion() sigue funcionando igual.
 'use strict';
 
-const Anthropic = require('@anthropic-ai/sdk');
+const Anthropic = require('./clienteIA');
 
 const UMBRAL_RECHAZO_TOTAL   = 0.20;
 const UMBRAL_PROMOCION_TOTAL = 0.80;

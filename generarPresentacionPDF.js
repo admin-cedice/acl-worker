@@ -602,7 +602,7 @@ async function convertirHTMLaPDF(rutaHTML, rutaPDF, auditoria_id) {
   const CLOUDCONVERT_API_KEY = process.env.CLOUDCONVERT_API_KEY;
   if (!CLOUDCONVERT_API_KEY) throw new Error('Falta la variable de entorno CLOUDCONVERT_API_KEY');
 
-  const WORKER_URL  = process.env.WORKER_URL || 'https://acl-worker-production.up.railway.app';
+  const WORKER_URL = process.env.WORKER_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'https://acl-worker-production.up.railway.app');
   const htmlContent = fs.readFileSync(rutaHTML, 'utf8');
 
   _htmlsTemporalesPresentacion.set(auditoria_id, htmlContent);
