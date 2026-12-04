@@ -4334,7 +4334,7 @@ app.post('/editar-titulo-auditoria', async (req, res) => {
     }
     const { titulo_documento: tituloAnterior, estado } = actual.rows[0];
 
-    if (!ESTADOS_TERMINALES.includes(estado)) {
+    if (!ESTADOS_TERMINALES.includes(estado) && estado !== 'propuesta') {
       return res.status(409).json({ error: `Esta auditoría todavía está en proceso (estado: ${estado}) — el sistema reescribiría el título. Espera a que termine e inténtalo de nuevo.` });
     }
 
@@ -4781,7 +4781,7 @@ async function buscarDuplicadoEnProceso(hashDocumento, auditoriaIdActual) {
     `SELECT id, titulo_documento
      FROM auditorias
      WHERE hash_documento = $1
-       AND estado NOT IN ('completada', 'parcialmente_completada', 'rechazada', 'fallida', 'error')
+       AND estado NOT IN ('completada', 'parcialmente_completada', 'rechazada', 'fallida', 'error', 'propuesta')
        AND id != $2
      LIMIT 1`,
     [hashDocumento, auditoriaIdActual]
