@@ -5137,7 +5137,7 @@ async function enviarEmailPropuestaAdmitida(email, titulo) {
   const cuerpo = `<p>Hola,</p>
     <p>Revisamos el documento que propusiste, <strong>${tituloSeguro}</strong>, y cumple con los requisitos para ser auditado: es un instrumento legal o de política pública venezolana y todavía no ha sido auditado en la plataforma.</p>
     <p>Tu propuesta queda ahora en revisión del equipo de Liberalmente, que decide qué documentos se auditan y en qué orden. Si se aprueba, te escribiremos cuando la auditoría esté lista.</p>
-    <p>Gracias por contribuir a la fiscalización ciudadana.</p>
+    <p>¡Gracias por tu propuesta!<br/><strong>Defiende la Libertad. Audita el Poder.</strong></p>
     <p style="font-size:12px;color:#888">Auditoría Cívica Liberal · <a href="https://liberalmente.app">liberalmente.app</a></p>`;
 
   const res = await fetch('https://api.resend.com/emails', {
