@@ -4308,6 +4308,251 @@ app.post('/eliminar-auditoria', async (req, res) => {
 // Se rechaza si la auditoría sigue en proceso: el PASO 4 de
 // procesarAuditoria() sobreescribe titulo_documento, así que la edición
 // se perdería (o peor, parecería guardada y no lo estaría).
+// ── ENTREGA 4: Curaduría y conversión de propuestas desde /admin/auditorias ──
+
+// Actualiza estado_propuesta ('nueva' | 'en_revision' | 'descartada') y/o nota_doctrinal
+// sobre una propuesta con archivo (tabla auditorias).
+app.post('/propuestas/actualizar', async (req, res) => {
+  const payload = exigirAdminValido(req, res);
+  if (!payload) return;
+
+  const { auditoria_id, estado_propuesta, nota_doctrinal } = req.body || {};
+  if (!auditoria_id) return res.status(400).json({ error: 'Falta auditoria_id' });
+
+  const estadosPermitidos = ['nueva', 'en_revision', 'descartada'];
+  if (estado_propuesta !== undefined && !estadosPermitidos.includes(estado_propuesta)) {
+    return res.status(400).json({ error: 'estado_propuesta inválido' });
+  }
+  const notaLimpia = nota_doctrinal === undefined ? undefined : (String(nota_doctrinal || '').trim() || null);
+  if (notaLimpia && notaLimpia.length > 2000) {
+    return res.status(400).json({ error: 'La nota doctrinal no puede superar 2000 caracteres.' });
+  }
+
+  try {
+    const actual = await db.query(
+      `SELECT estado, estado_propuesta, nota_doctrinal FROM auditorias WHERE id = $1`,
+      [auditoria_id]
+    );
+    if (actual.rows.length === 0) return res.status(404).json({ error: 'Propuesta no encontrada' });
+    if (!actual.rows[0].estado_propuesta) {
+      return res.status(400).json({ error: 'Esta fila no es una propuesta.' });
+    }
+    if (estado_propuesta && actual.rows[0].estado_propuesta === 'convertida') {
+      return res.status(409).json({ error: 'Esta propuesta ya fue convertida en auditoría.' });
+    }
+
+    const nuevoEstadoProp = estado_propuesta || actual.rows[0].estado_propuesta;
+    const nuevaNota = notaLimpia !== undefined ? notaLimpia : actual.rows[0].nota_doctrinal;
+
+    await db.query(
+      `UPDATE auditorias
+       SET estado_propuesta = $1,
+           nota_doctrinal = $2,
+           propuesta_revisada_por = $3,
+           propuesta_revisada_en = NOW()
+       WHERE id = $4`,
+      [nuevoEstadoProp, nuevaNota, payload.email || String(payload.id), auditoria_id]
+    );
+
+    res.json({
+      ok: true,
+      estado_propuesta: nuevoEstadoProp,
+      nota_doctrinal: nuevaNota,
+      propuesta_revisada_por: payload.email || String(payload.id),
+    });
+  } catch (err) {
+    console.error('❌ Error en /propuestas/actualizar:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Convierte una propuesta con archivo (estado = 'propuesta') en auditoría completa
+// y la encola de inmediato en intentarProcesarSiguiente(). Cambio para refrescar.
+app.post('/propuestas/convertir', async (req, res) => {
+  const payload = exigirAdminValido(req, res);
+  if (!payload) return;
+
+  const { auditoria_id } = req.body || {};
+  if (!auditoria_id) return res.status(400).json({ error: 'Falta auditoria_id' });
+
+  try {
+    const { rows } = await db.query(
+      `UPDATE auditorias
+       SET estado = 'pendiente',
+           procesamiento_iniciado_en = NULL,
+           estado_propuesta = 'convertida',
+           convertida_por = $2,
+           convertida_en = NOW()
+       WHERE id = $1 AND estado = 'propuesta' AND pdf_drive_id IS NOT NULL
+       RETURNING id, titulo_documento`,
+      [auditoria_id, payload.email || String(payload.id)]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'No se encontró una propuesta lista con archivo para convertir (verifica su estado).' });
+    }
+
+    console.log(`   [propuestas/convertir] ✨ [${auditoria_id}] Convertida en auditoría por ${payload.email} — "${rows[0].titulo_documento}"`);
+    res.json({ ok: true, auditoria_id, estado: 'pendiente', estado_propuesta: 'convertida' });
+
+    intentarProcesarSiguiente().catch(err => {
+      console.error(`❌ [${auditoria_id}] Error disparando cola tras convertir propuesta:`, err.message);
+    });
+  } catch (err) {
+    console.error('❌ Error en /propuestas/convertir:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Entrega un access_token de Drive a un admin autenticado para subir el PDF/TXT
+// cuando convierte una propuesta "solo nombre" desde /admin/auditorias.
+app.post('/propuestas/token-drive', async (req, res) => {
+  if (!exigirAdminValido(req, res)) return;
+  try {
+    const access_token = await obtenerTokenDrive();
+    res.json({ ok: true, access_token });
+  } catch (err) {
+    console.error('❌ Error en /propuestas/token-drive:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Actualiza estado_propuesta y/o nota_doctrinal en propuestas_nombre.
+app.post('/propuestas-nombre/actualizar', async (req, res) => {
+  const payload = exigirAdminValido(req, res);
+  if (!payload) return;
+
+  const { propuesta_id, estado_propuesta, nota_doctrinal } = req.body || {};
+  if (!propuesta_id) return res.status(400).json({ error: 'Falta propuesta_id' });
+
+  const estadosPermitidos = ['nueva', 'en_revision', 'descartada'];
+  if (estado_propuesta !== undefined && !estadosPermitidos.includes(estado_propuesta)) {
+    return res.status(400).json({ error: 'estado_propuesta inválido' });
+  }
+  const notaLimpia = nota_doctrinal === undefined ? undefined : (String(nota_doctrinal || '').trim() || null);
+  if (notaLimpia && notaLimpia.length > 2000) {
+    return res.status(400).json({ error: 'La nota doctrinal no puede superar 2000 caracteres.' });
+  }
+
+  try {
+    const actual = await db.query(
+      `SELECT estado_propuesta, nota_doctrinal FROM propuestas_nombre WHERE id = $1`,
+      [propuesta_id]
+    );
+    if (actual.rows.length === 0) return res.status(404).json({ error: 'Propuesta no encontrada' });
+    if (estado_propuesta && actual.rows[0].estado_propuesta === 'convertida') {
+      return res.status(409).json({ error: 'Esta propuesta ya fue convertida en auditoría.' });
+    }
+
+    const nuevoEstado = estado_propuesta || actual.rows[0].estado_propuesta;
+    const nuevaNota = notaLimpia !== undefined ? notaLimpia : actual.rows[0].nota_doctrinal;
+
+    await db.query(
+      `UPDATE propuestas_nombre
+       SET estado_propuesta = $1,
+           nota_doctrinal = $2,
+           revisada_por = $3,
+           revisada_en = NOW()
+       WHERE id = $4`,
+      [nuevoEstado, nuevaNota, payload.email || String(payload.id), propuesta_id]
+    );
+
+    res.json({
+      ok: true,
+      estado_propuesta: nuevoEstado,
+      nota_doctrinal: nuevaNota,
+      revisada_por: payload.email || String(payload.id),
+    });
+  } catch (err) {
+    console.error('❌ Error en /propuestas-nombre/actualizar:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Elimina una propuesta "solo nombre" (limpieza de pruebas o descartes).
+app.post('/propuestas-nombre/eliminar', async (req, res) => {
+  if (!exigirAdminValido(req, res)) return;
+  const { propuesta_id } = req.body || {};
+  if (!propuesta_id) return res.status(400).json({ error: 'Falta propuesta_id' });
+  try {
+    await db.query(`DELETE FROM propuestas_nombre WHERE id = $1`, [propuesta_id]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('❌ Error en /propuestas-nombre/eliminar:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Convierte una propuesta "solo nombre" adjuntándole el archivo que el admin acaba
+// de subir a Drive: crea la fila en auditorias a nombre del ciudadano proponente,
+// enlaza convertida_en_auditoria_id y dispara la cola de procesamiento.
+app.post('/propuestas-nombre/convertir', async (req, res) => {
+  const payload = exigirAdminValido(req, res);
+  if (!payload) return;
+
+  const { propuesta_id, auditoria_id, pdf_drive_id, link_original, carpeta_id, nombre_archivo } = req.body || {};
+  if (!propuesta_id || !auditoria_id || !pdf_drive_id || !link_original || !carpeta_id || !nombre_archivo) {
+    return res.status(400).json({ error: 'Faltan datos del archivo subido para convertir la propuesta.' });
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+
+    const { rows } = await client.query(
+      `SELECT id, ciudadano_id, nombre, estado_propuesta, nota_doctrinal
+       FROM propuestas_nombre WHERE id = $1 FOR UPDATE`,
+      [propuesta_id]
+    );
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Propuesta por nombre no encontrada.' });
+    }
+    const prop = rows[0];
+    if (prop.estado_propuesta === 'convertida') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Esta propuesta ya fue convertida anteriormente.' });
+    }
+
+    const adminEmail = payload.email || String(payload.id);
+
+    await client.query(
+      `INSERT INTO auditorias
+         (id, ciudadano_id, nombre_archivo, titulo_documento, drive_carpeta_id,
+          link_original, pdf_drive_id, estado, es_publica, creada_en,
+          estado_propuesta, nota_doctrinal, convertida_por, convertida_en)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'pendiente', false, NOW(),
+               'convertida', $8, $9, NOW())`,
+      [auditoria_id, prop.ciudadano_id, nombre_archivo, prop.nombre, carpeta_id,
+       link_original, pdf_drive_id, prop.nota_doctrinal, adminEmail]
+    );
+
+    await client.query(
+      `UPDATE propuestas_nombre
+       SET estado_propuesta = 'convertida',
+           convertida_por = $1,
+           convertida_en = NOW(),
+           convertida_en_auditoria_id = $2
+       WHERE id = $3`,
+      [adminEmail, auditoria_id, propuesta_id]
+    );
+
+    await client.query('COMMIT');
+    console.log(`   [propuestas-nombre/convertir] ✨ Propuesta "${prop.nombre}" convertida en auditoría ${auditoria_id} por ${adminEmail}`);
+
+    res.json({ ok: true, auditoria_id });
+
+    intentarProcesarSiguiente().catch(err => {
+      console.error(`❌ [${auditoria_id}] Error disparando cola tras convertir propuesta por nombre:`, err.message);
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('❌ Error en /propuestas-nombre/convertir:', err.message);
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
+  }
+});
 app.post('/editar-titulo-auditoria', async (req, res) => {
   const payload = exigirAdminValido(req, res);
   if (!payload) return;
