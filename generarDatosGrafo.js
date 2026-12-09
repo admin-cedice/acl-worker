@@ -1,81 +1,19 @@
 // generarDatosGrafo.js — ACL Worker
 // Umbusk LLC · Auditoría Cívica Liberal
 //
-// v2 (28 jul 2026): reemplazado el mecanismo de identificación de artículos.
-// [... changelog anterior sin cambios, ver versión previa del archivo ...]
-//
-// v4 (4 ago 2026) — PROMPT EDITABLE DESDE ADMIN:
-// generarGrafoConClaude() ahora acepta un cuarto parámetro opcional
-// `promptPersonalizado`. Si viene lleno (worker.js lo lee de
-// prompts_productos, clave "mapa_articulos"), se usa en vez del texto fijo
-// del código. PROMPT_GRAFO se renombra a PROMPT_GRAFO_RESPALDO y queda
-// como red de seguridad — mismo patrón exacto que ya usa
-// PROMPT_ADMISIBILIDAD_RESPALDO en worker.js: si la tabla está vacía o el
-// campo no existe todavía, el comportamiento es idéntico al de hoy.
-//
-// v5 (9 ago 2026) — PESO POR CRITERIO EN EL GRAFO (tamaño de esfera):
-// calcularDatosGrafo() acepta un cuarto parámetro opcional
-// `pesosCriterios` — el mismo objeto {id: peso} que ya usa
-// generarReportePDF.js. Cada nodo tipo "criterio" ahora trae su propio
-// campo `peso` (1 por defecto, igual criterio de siempre) — lo usa
-// app/auditoria/[id]/grafo/page.js para calcular el radio de cada esfera.
-// La función pesoDeCriterio() que antes vivía escondida dentro de
-// calcularResumenHorizontes() se saca a nivel de módulo, para que ambas
-// funciones lean el peso de la misma forma exacta, sin duplicar la lógica.
-//
-// v6 (10 ago 2026) — FIX: primera auditoría real bajo el Test de 40
-// criterios (Ley de Reforma de la Ley Orgánica de Hidrocarburos) falló en
-// este paso con "respuesta cortada por max_tokens (8000)". Con 40
-// criterios en vez de 28, la respuesta que arma el grafo (identificar
-// artículos + mapear qué criterio cita cada uno) necesita más espacio.
-// Subido a 16000 — mismo patrón ya usado antes en analizarConClaude()
-// (worker.js) y generarGuion() (generarGuionPresentacion.js) cuando se
-// toparon con este mismo límite.
-//
-// v6.1 (10 ago 2026) — 16000 TAMPOCO ALCANZÓ: el mismo documento
-// (Hidrocarburos — ya conocido en este proyecto como uno de los más
-// exigentes, es una ley de reforma con muchos artículos citados) volvió a
-// cortar la respuesta, esta vez en 16000. Subido directo a 32000 — el
-// mismo tope que ya usa analizarConClaude() para el análisis completo de
-// los 40 criterios, el paso más pesado de todo el pipeline. Se prefirió
-// saltar a ese techo ya probado en vez de subir a un número intermedio
-// que quizás tampoco alcanzara, para no gastar un tercer ciclo de prueba
-// con el mismo documento.
-//
-// v7 (16 ago 2026) — FIX: caso real (Programa de Gobierno presidido por
-// María Corina Machado) donde grafo_datos.enlaces salió vacío ([]) pese a
-// que la auditoría sí tenía 39 nodos de criterio — la Presentación,
-// alimentada con total=0, mostraba "RECHAZAR 100%" para un documento que
-// el Reporte calificó con 87% de alineación. Causa raíz: PROMPT_GRAFO_RESPALDO
-// (REGLA 1) solo sabía reconocer "Art. N" — un programa de gobierno
-// organizado en Ejes/Programas/secciones con nombre, sin artículos
-// numerados, no calzaba con ese patrón, así que Claude devolvió una lista
-// de componentes vacía. Esto no era un caso aislado: afectaba a TODO
-// documento organizado por ejes/programas en vez de artículos.
-//
-// Fix: REGLA 1 ahora reconoce dos tipos de componente — artículos
-// numerados (como antes) O, si el documento no los usa, la unidad
-// organizativa real del propio documento (ejes, programas, secciones con
-// nombre propio), instrucción explícita de nunca devolver una lista vacía
-// (como último recurso, el título completo del documento cuenta como
-// único componente). SCHEMA_GRAFO actualizado en dos puntos (descripción
-// de "articulos" y de su subcampo "id") para reflejar lo mismo. Nota
-// aparte, no resuelta en este cambio: si existe un prompt personalizado
-// guardado en prompts_productos bajo la clave "mapa_articulos", ese texto
-// sobreescribe este respaldo — revisar/actualizar también ese texto en
-// /admin, o este fix no tiene efecto para esa auditoría en particular.
-//
-// (16 ago 2026, nota de arquitectura): calcularResumenHorizontes() —
-// junto con la agrupación por horizonte (en_contra/neutral/a_favor) que
-// alimentaba— queda SUPERADA como fuente de cualquier decisión de
-// contenido: el Podcast y la Presentación ahora seleccionan qué destacar
-// con seleccionarPuntosDestacados() (generarActivismo.js), que usa el
-// puntaje ya calculado del Reporte y ya no depende de grafo_datos/enlaces
-// para decidir nada. calcularResumenHorizontes() se deja intacta, sin
-// llamarse desde ningún punto activo del pipeline — mismo criterio que ya
-// se usa en este proyecto con otro código superado (normalizarComponentes(),
-// generarGrafoComponentes(), etc.): no se borra, por si hace falta
-// retomarla o compararla más adelante.
+// v8 (dic 2026) — SOPORTE PARA PROSA CORRIDA (ENSAYOS, DISCURSOS Y ARTÍCULOS
+// DE OPINIÓN) + ETIQUETAS CORTAS INTELIGENTES:
+// (1) REGLA 1 y SCHEMA_GRAFO ahora contemplan tres niveles de estructura:
+//     artículos numerados ("Art. N"), subdivisiones explícitas ("Eje N",
+//     "Capítulo N", "Sección N") y textos en prosa continua sin secciones
+//     formales (columnas de opinión, ensayos, discursos), de los cuales
+//     extrae sus tesis o propuestas sustantivas ("Tesis 1", "Propuesta 1",
+//     etc.) sin inventar posturas ajenas al autor.
+// (2) INSTRUCCION_PROSA_CONTINUA se anexa también cuando existe un prompt
+//     personalizado en prompts_productos ("mapa_articulos") que aún no
+//     mencione cómo tratar prosa sin secciones.
+// (3) etiquetaCortaComponente() conserva el número en "Tesis 1", "Prop. 2",
+//     "Eje 3", "Cap. II", en vez de truncar a 6 caracteres ("Propue").
 
 'use strict';
 
@@ -109,136 +47,60 @@ function normalizarComponentes(articulosCrudo) {
     .filter((valor, i, arr) => arr.indexOf(valor) === i);
 }
 
-function componentesUnicos(datos) {
-  const criterios = datos.categorias.flatMap(cat => cat.criterios);
-  const set = new Set();
-  criterios.forEach(c => normalizarComponentes(c.articulos).forEach(comp => set.add(comp)));
-  return [...set];
-}
-
 // ── En uso — etiqueta corta para los nodos del grafo ─────────────────────
 function etiquetaCortaComponente(componente) {
-  const m = /^Art\.\s+(\d+)(?:\s+\(Disposiciones (Transitorias|Finales)\))?$/.exec(componente);
-  if (!m) return componente.slice(0, 6);
-  const numero = m[1].padStart(2, '0');
-  const suf = m[2] ? (m[2] === 'Transitorias' ? 'T' : 'F') : '';
-  return `A-${numero}${suf}`;
+  if (!componente) return '';
+  const limpio = String(componente).trim();
+  const m = /^Art\.\s+(\d+)(?:\s+\(Disposiciones (Transitorias|Finales)\))?$/i.exec(limpio);
+  if (m) {
+    const numero = m[1].padStart(2, '0');
+    const suf = m[2] ? (m[2].toLowerCase().startsWith('transitoria') ? 'T' : 'F') : '';
+    return `A-${numero}${suf}`;
+  }
+  const prefijo = limpio.split(/\s*[-–—:]\s*/)[0].trim();
+  const abreviado = prefijo
+    .replace(/^Propuesta\s+/i, 'Prop. ')
+    .replace(/^Planteamiento\s+/i, 'Plant. ')
+    .replace(/^Cap[ií]tulo\s+/i, 'Cap. ')
+    .replace(/^Secci[oó]n\s+/i, 'Sec. ')
+    .replace(/^Programa\s+/i, 'Prog. ');
+  if (abreviado.length <= 12) return abreviado;
+  return abreviado.slice(0, 11).trim() + '…';
 }
 
 function extraerTextoRespuestaLocal(response) {
   const bloqueTexto = response.content.find(b => b.type === 'text');
   if (!bloqueTexto) {
-    throw new Error('generarDatosGrafo: la respuesta de Claude no incluyó ningún bloque de texto');
+    throw new Error('generarDatosGrafo: la respuesta del modelo no incluyó ningún bloque de texto');
   }
   return bloqueTexto.text;
 }
 
-// ── SUPERADO (28 jul 2026) — generarTitulosArticulos() ────────────────────
-const SCHEMA_TITULOS_ARTICULOS = {
-  type: 'object',
-  properties: {
-    articulos: {
-      type: 'array',
-      description: 'Un título corto para cada artículo de la lista dada.',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: 'El identificador exactamente como fue dado (ej. "Art. 63", "Art. 64 (Disposiciones Finales)").' },
-          titulo: { type: 'string', description: 'Título corto (6 a 10 palabras) de qué establece este artículo específico, en lenguaje llano, basado en el texto real del documento.' },
-        },
-        required: ['id', 'titulo'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['articulos'],
-  additionalProperties: false,
-};
-
-async function generarTitulosArticulos(textoPDF, articulosUnicos, auditoria_id = 'N/A') {
-  if (!articulosUnicos || articulosUnicos.length === 0) return {};
-
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  const listaTexto = articulosUnicos.map(a => `- ${a}`).join('\n');
-
-  const prompt = `Eres un asistente que resume artículos legales para el grafo visual de una auditoría cívica liberal (liberalmente.app).
-
-A continuación tienes el texto completo de un documento normativo y una lista de artículos específicos de ESE documento que fueron citados en el análisis. Para cada uno, escribe un título corto (6 a 10 palabras) que resuma en lenguaje llano qué establece ese artículo específico, basándote en el texto real del documento — no inventes ni generalices.
-
-Nota sobre los identificadores: cuando un artículo trae la anotación "(Disposiciones Finales)" o "(Disposiciones Transitorias)", es un artículo dentro de esa sección específica del documento (que suele tener su propia numeración, distinta del cuerpo principal) — resume el artículo de esa sección, no el del cuerpo principal que comparta el mismo número.
-
-ARTÍCULOS A TITULAR:
-${listaTexto}
-
-TEXTO DEL DOCUMENTO:
-${textoPDF}
-
-Responde con un título por cada artículo de la lista, usando exactamente el mismo identificador que se te dio.`;
-
-  const response = await anthropic.messages.create({
-    model: 'claude-sonnet-5',
-    max_tokens: 4000,
-    messages: [{ role: 'user', content: prompt }],
-    output_config: {
-      format: { type: 'json_schema', schema: SCHEMA_TITULOS_ARTICULOS },
-    },
-  });
-
-  if (response.stop_reason === 'max_tokens') {
-    throw new Error(`generarTitulosArticulos [${auditoria_id}]: respuesta cortada por max_tokens (4000) — subir el límite.`);
-  }
-  if (response.stop_reason === 'refusal') {
-    throw new Error(`generarTitulosArticulos [${auditoria_id}]: Claude rehusó generar los títulos (stop_reason: refusal).`);
-  }
-
-  const textoRespuesta = extraerTextoRespuestaLocal(response);
-  const datos = JSON.parse(textoRespuesta);
-
-  const mapa = {};
-  datos.articulos.forEach(a => { mapa[a.id] = a.titulo; });
-
-  const faltantes = articulosUnicos.filter(a => !mapa[a]);
-  if (faltantes.length > 0) {
-    console.warn(`   ⚠️ [${auditoria_id}] generarTitulosArticulos: faltaron títulos para: ${faltantes.join(', ')}`);
-  }
-
-  return mapa;
-}
-
-// ── EN USO — identificación, clasificación y citas ───────────────────────
-// FIX (4 ago 2026): PROMPT_GRAFO renombrado a PROMPT_GRAFO_RESPALDO — sigue
-// siendo el texto por defecto si prompts_productos no tiene todavía la
-// clave "mapa_articulos", pero ahora generarGrafoConClaude() puede recibir
-// un texto personalizado desde /admin/productos-comunicacionales.
-// FIX (16 ago 2026, v7): ver el changelog completo al inicio del archivo —
-// REGLA 1 y dos descripciones del schema actualizadas para reconocer
-// estructuras "ad hoc" (ejes, programas, secciones) en documentos que no
-// usan artículos numerados.
 const SCHEMA_GRAFO = {
   type: 'object',
   properties: {
     articulos: {
       type: 'array',
-      description: 'Cada componente real de ESTE documento (artículo, numeral fusionado con su padre, disposición Final/Transitoria, o —si el documento no usa artículos— eje, programa o sección con nombre propio) que fue citado en al menos un criterio del análisis. Nunca vacío — ver REGLA 1 del prompt.',
+      description: 'Cada componente real de ESTE documento: artículo/disposición si es texto articulado; eje, capítulo, programa o sección si usa subdivisiones no articuladas; o cada tesis/propuesta principal ("Tesis 1", "Propuesta 1", etc.) si es un texto en prosa continua como un discurso, ensayo o artículo de opinión. Nunca vacío.',
       items: {
         type: 'object',
         properties: {
           id: {
             type: 'string',
-            description: 'Identificador corto del componente — "Art. N" para artículos numerados, o el nombre/número real tal como aparece en el documento para otras unidades (ejes, programas, secciones). Siempre DE ESTE documento, nunca de una ley externa que mencione, y nunca inventado.',
+            description: 'Identificador corto del componente: "Art. N" para artículos numerados; el nombre real abreviado para ejes/capítulos/programas (ej. "Eje 3 - Educación"); o "Tesis N" / "Propuesta N" (ej. "Tesis 1", "Propuesta 2") cuando el documento sea prosa corrida sin secciones numeradas.',
           },
           titulo: {
             type: 'string',
-            description: 'Título corto (6-10 palabras) de qué establece este artículo, en lenguaje llano, basado en el texto real del documento. Si accion no es "ninguna", el título debe reflejarlo explícitamente (ej. "Modifica el artículo 14 sobre requisitos de contratos", "Suprime el artículo 13").',
+            description: 'Título corto (6-12 palabras) que resuma en lenguaje llano qué establece o propone este componente según el texto real del documento. Si accion no es "ninguna", indícalo explícitamente.',
           },
           accion: {
             type: 'string',
             enum: ['modifica', 'suprime', 'agrega', 'ninguna'],
-            description: '"modifica" si reforma un artículo de una ley ya vigente, "suprime" si lo elimina por completo, "agrega" si introduce contenido nuevo sin artículo previo equivalente, "ninguna" si el documento no es una reforma o este artículo en particular no cambia nada de otra ley (ej. un artículo de cierre o vigencia).',
+            description: '"modifica", "suprime" o "agrega" solo si es una reforma legal; "ninguna" en cualquier otro documento (programas, planes, discursos, artículos de opinión o leyes nuevas).',
           },
           articulo_referido: {
             type: 'string',
-            description: 'Si accion es "modifica" o "suprime", el número del artículo de la ley vigente afectado (ej. "14"). Cadena vacía en cualquier otro caso.',
+            description: 'Si accion es "modifica" o "suprime", el número del artículo de la ley vigente afectado. Cadena vacía en cualquier otro caso.',
           },
         },
         required: ['id', 'titulo', 'accion', 'articulo_referido'],
@@ -247,7 +109,7 @@ const SCHEMA_GRAFO = {
     },
     citas: {
       type: 'array',
-      description: 'Para cada criterio de la lista dada, qué artículos (de los identificados arriba) lo respaldan. Un criterio puede no citar ningún artículo real — en ese caso su lista queda vacía, es información real (ej. si solo citaba la Exposición de Motivos o una ley externa), no un caso a corregir.',
+      description: 'Para cada criterio de la lista dada, cuáles componentes de "articulos" lo respaldan.',
       items: {
         type: 'object',
         properties: {
@@ -255,7 +117,7 @@ const SCHEMA_GRAFO = {
           articulos_citados: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Ids de la lista "articulos" de arriba que este criterio cita. Arreglo vacío si no cita ninguno.',
+            description: 'Ids exactos de la lista "articulos" de arriba vinculados a este criterio. Arreglo vacío si el criterio es NA o no se vincula a ningún componente.',
           },
         },
         required: ['criterio_id', 'articulos_citados'],
@@ -267,45 +129,61 @@ const SCHEMA_GRAFO = {
   additionalProperties: false,
 };
 
-const PROMPT_GRAFO_RESPALDO = `Eres un asistente que prepara los datos de un grafo visual para una auditoría cívica liberal (liberalmente.app). Tu tarea tiene dos partes: identificar los componentes reales de ESTE documento que fueron citados en el análisis, y mapear qué criterios cita cada uno.
+const PROMPT_GRAFO_RESPALDO = `Eres un asistente que prepara los datos de un grafo visual para una auditoría cívica liberal (liberalmente.app). Tu tarea tiene dos partes: identificar los componentes reales de ESTE documento que fueron evaluados en el análisis, y mapear qué criterios se vinculan con cada uno.
 
-REGLA 1 — Qué SÍ es un componente real de este documento:
-La unidad estructural en la que el propio documento organiza su contenido.
-- Si el documento usa artículos numerados (leyes, decretos, reglamentos), el componente es el artículo, o una disposición (Final o Transitoria) del propio documento. Usa como id "Art. N" (ej. "Art. 7"), o "Art. N (Disposiciones Finales)" / "Art. N (Disposiciones Transitorias)" si la disposición pertenece a esa sección específica — esas secciones suelen reiniciar su propia numeración, así que "Art. 64 (Disposiciones Finales)" y "Art. 64 (Disposiciones Transitorias)" son DOS componentes distintos que comparten número, no se fusionan entre sí.
-- Si el documento NO usa artículos numerados (por ejemplo, un programa de gobierno, un plan o una política pública organizada en ejes, programas, secciones o capítulos con nombre propio), el componente es esa unidad tal como el documento la nombra — ej. "Eje 2 - Estabilización Expansiva", "Programa de gas domiciliario", "Sección 3.1". Usa el nombre o número real del documento como id, abreviado a lo esencial (máximo ~8 palabras) si el título original es largo. Nunca inventes un componente que no exista en el texto, y nunca fuerces el formato "Art. N" sobre un documento que no lo usa.
-Todo documento tiene alguna unidad organizativa citable — nunca respondas con una lista de componentes vacía. Si genuinamente no encuentras ninguna subdivisión con nombre propio, usa como único componente el título del documento completo.
+REGLA 1 — Qué es un componente de este documento (según su formato):
+- CASO A — Documento articulado (leyes, decretos, reglamentos, ordenanzas): el componente es el artículo o la disposición (Final o Transitoria) del propio documento. Usa como id "Art. N" (ej. "Art. 7"), o "Art. N (Disposiciones Finales)" / "Art. N (Disposiciones Transitorias)" cuando pertenezca a esas secciones.
+- CASO B — Documento con secciones o ejes explícitos sin artículos (programas de gobierno, planes, políticas públicas): el componente es esa unidad tal como el documento la nombra — ej. "Eje 3 - Educación para igualdad de oportunidades", "Programa de gas domiciliario", "Sección 2.1". Usa ese nombre abreviado (máx. ~8 palabras) como id.
+- CASO C — Prosa continua sin artículos ni secciones formales (artículos de opinión, ensayos, discursos, comunicados, manifiestos): extrae entre 3 y 8 tesis, propuestas o planteamientos centrales que el autor formula realmente en el texto, siguiendo su orden de aparición. Asígnales ids claros y numerados: usa "Propuesta 1", "Propuesta 2"... cuando el autor sugiera medidas o políticas concretas, o "Tesis 1", "Tesis 2"... cuando formule diagnósticos o posturas doctrinarias, y resume en "titulo" (6 a 12 palabras) qué sostiene exactamente cada una, sin exagerar ni atribuirle ideas que no estén en el texto.
+Nunca respondas con una lista vacía y nunca fuerces "Art. N" sobre documentos de los casos B o C.
 
-REGLA 2 — Qué NO es un componente (no le asignes id, no aparece en la lista):
-- La Exposición de Motivos o el preámbulo (no establece reglas de juego, es explicativo).
-- Citas a leyes, artículos o instrumentos externos a este documento (ej. "artículo 82 de la Constitución").
+REGLA 2 — Qué NO es un componente:
+- La Exposición de Motivos o preámbulo de una ley articulada.
+- Citas a leyes, artículos o instrumentos externos mencionados solo como referencia (ej. "artículo 82 de la Constitución").
 
-REGLA 3 — Numerales: si una cita menciona un numeral específico de un artículo (ej. "numeral 8"), el nodo sigue siendo el artículo completo — el numeral es contexto para escribir mejor el título, nunca crea un nodo aparte.
+REGLA 3 — Numerales: si en una ley se menciona un numeral de un artículo, el nodo sigue siendo el artículo padre completo ("Art. N").
 
-REGLA 4 — Leyes de reforma: si el documento modifica, suprime o agrega artículos a una ley ya vigente, el id del nodo es SIEMPRE el número del artículo DE ESTE documento de reforma — nunca el número del artículo de la ley vigente que menciona (ese va en "articulo_referido"). Marca "accion" y "articulo_referido" según corresponda para cada artículo. Si el documento no es una reforma de nada, o el componente no es un artículo (ej. es un eje o programa), todos llevan accion "ninguna" y articulo_referido vacío.
+REGLA 4 — Leyes de reforma: si el documento reforma una ley vigente, el id es SIEMPRE el artículo DE ESTE documento de reforma, y el artículo reformado va en "articulo_referido" con su "accion" correspondiente. Si no es reforma legal (incluidos los casos B y C), usa accion "ninguna" y articulo_referido "".
 
-Para cada componente real identificado, escribe un título corto (6 a 10 palabras) que resuma en lenguaje llano qué establece, basándote en el texto real del documento — no inventes ni generalices. Si accion no es "ninguna", el título debe decirlo explícitamente.
+Luego, para cada criterio evaluado en la lista de abajo (especialmente los calificados como SI, SI_MATIZ o NO), indica cuáles componentes de los que identificaste arriba lo respaldan o motivan, usando exactamente los mismos ids.`;
 
-Luego, para cada criterio de la lista de abajo, indica cuáles de los componentes que identificaste lo respaldan, usando exactamente los mismos ids que les asignaste arriba.`;
+const INSTRUCCION_PROSA_ADICIONAL = `
+
+REGLA COMPLEMENTARIA PARA PROSA SIN SECCIONES (ensayos, discursos, columnas o artículos de opinión):
+Si el documento está escrito en prosa corrida y no tiene artículos numerados ni ejes/capítulos explícitos, NO devuelvas un único nodo genérico con el título del documento: identifica entre 3 y 8 tesis o propuestas principales formuladas por el autor en el texto, nómbralas con ids cortos numerados ("Tesis 1", "Tesis 2"... o "Propuesta 1", "Propuesta 2"...), resume fielmente cada una en su campo "titulo" (6 a 12 palabras), y enlázalas en "citas" con cada criterio del Test de Libertad cuyo veredicto se apoye en esa idea o párrafo del texto.`;
 
 async function generarGrafoConClaude(textoPDF, datos, auditoria_id = 'N/A', promptPersonalizado = null) {
   const criterios = datos.categorias.flatMap(cat => cat.criterios);
 
+  // Pasamos tanto la cita cruda como un extracto breve del análisis de cada criterio
+  // aplicable, para que en textos sin artículos (prosa/opinión) el modelo sepa con
+  // precisión qué tesis respaldó cada veredicto.
   const citasCrudas = criterios
-    .map(c => `${c.id}: "${(c.articulos || '').trim()}"`)
+    .map(c => {
+      const ref = (c.articulos || '').trim();
+      const resumenAnalisis = c.resultado !== 'NA' && c.analisis
+        ? ` | Resultado: ${c.resultado} | Extracto: ${String(c.analisis).slice(0, 220).replace(/\s+/g, ' ')}`
+        : ` | Resultado: ${c.resultado}`;
+      return `${c.id}: citas="${ref}"${resumenAnalisis}`;
+    })
     .join('\n');
 
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-  const promptBase = (promptPersonalizado && promptPersonalizado.trim())
-    ? promptPersonalizado.trim()
-    : PROMPT_GRAFO_RESPALDO;
+  let promptBase = PROMPT_GRAFO_RESPALDO;
+  if (promptPersonalizado && promptPersonalizado.trim()) {
+    promptBase = promptPersonalizado.trim();
+    if (!/Tesis\s+1/i.test(promptBase)) {
+      promptBase += INSTRUCCION_PROSA_ADICIONAL;
+    }
+  }
 
   const prompt = `${promptBase}
 
 TEXTO COMPLETO DEL DOCUMENTO:
 ${textoPDF}
 
-CITAS ORIGINALES POR CRITERIO (tal como las escribió el análisis — pueden mencionar artículos de este documento, la Exposición de Motivos, o leyes externas):
+CRITERIOS EVALUADOS EN EL REPORTE (con sus citas y extractos):
 ${citasCrudas}`;
 
   const response = await anthropic.messages.create({
@@ -321,7 +199,7 @@ ${citasCrudas}`;
     throw new Error(`generarGrafoConClaude [${auditoria_id}]: respuesta cortada por max_tokens (32000) — subir el límite.`);
   }
   if (response.stop_reason === 'refusal') {
-    throw new Error(`generarGrafoConClaude [${auditoria_id}]: Claude rehusó generar el grafo (stop_reason: refusal).`);
+    throw new Error(`generarGrafoConClaude [${auditoria_id}]: el modelo rehusó generar el grafo (stop_reason: refusal).`);
   }
 
   const textoRespuesta = extraerTextoRespuestaLocal(response);
@@ -336,13 +214,6 @@ ${citasCrudas}`;
   return resultado;
 }
 
-// ── Peso de un criterio — compartido entre calcularDatosGrafo() y
-// calcularResumenHorizontes(), para que ambas lo lean exactamente igual.
-// Nuevo 9 ago 2026 (v5) — antes vivía escondida solo dentro de
-// calcularResumenHorizontes(). Acepta también el formato enriquecido
-// {peso, descalificador} de la etapa intermedia (31 jul-9 ago 2026) por
-// compatibilidad con datos ya guardados; el campo descalificador, si
-// existe, se ignora — mismo criterio que generarReportePDF.js v4.6.
 function pesoDeCriterio(criterioId, pesosCriterios) {
   const valor = pesosCriterios ? pesosCriterios[criterioId] : undefined;
   if (valor && typeof valor === 'object') {
@@ -353,13 +224,6 @@ function pesoDeCriterio(criterioId, pesosCriterios) {
   return (valor !== undefined && !Number.isNaN(numero)) ? numero : 1;
 }
 
-// ── Construir los datos del grafo (nodos + enlaces) ──────────────────────
-// v5 (9 ago 2026): cuarto parámetro opcional `pesosCriterios` — el mismo
-// objeto {id: peso} que ya usa generarReportePDF.js. Cada nodo tipo
-// "criterio" ahora trae su propio campo `peso` (1 por defecto), que usa
-// app/auditoria/[id]/grafo/page.js para dibujar esferas de distinto
-// tamaño. Sin pesosCriterios, el resultado es idéntico al de antes de
-// este cambio (todos los criterios quedan con peso 1).
 function calcularDatosGrafo(datos, analisisGrafo = { articulos: [], citas: [] }, auditoria_id = 'N/A', pesosCriterios = {}) {
   const criterios = datos.categorias.flatMap(cat => cat.criterios);
   const nodos = [];
@@ -395,7 +259,7 @@ function calcularDatosGrafo(datos, analisisGrafo = { articulos: [], citas: [] },
   (analisisGrafo.citas || []).forEach(cita => {
     (cita.articulos_citados || []).forEach(articuloId => {
       if (!idsArticulos.has(articuloId)) {
-        console.warn(`   ⚠️ [${auditoria_id}] calcularDatosGrafo: "${cita.criterio_id}" cita "${articuloId}", que no está en la lista de artículos identificados — se omite el enlace.`);
+        console.warn(`   ⚠️ [${auditoria_id}] calcularDatosGrafo: "${cita.criterio_id}" cita "${articuloId}", que no está en la lista de componentes identificados — se omite el enlace.`);
         return;
       }
       enlaces.push({
@@ -409,12 +273,6 @@ function calcularDatosGrafo(datos, analisisGrafo = { articulos: [], citas: [] },
   return { nodos, enlaces };
 }
 
-// ── SUPERADA (16 ago 2026) — resumen por horizonte ────────────────────────
-// Ya no alimenta ninguna decisión de contenido activa (ver nota de
-// arquitectura en el changelog, arriba). Se deja intacta, sin llamarse
-// desde ningún punto activo del pipeline, por si hace falta retomarla o
-// compararla más adelante — mismo criterio que ya se usa en este proyecto
-// con otro código superado.
 const HORIZONTE_POR_RESULTADO = {
   'NO': 'en_contra',
   'SI_MATIZ': 'neutral',
@@ -431,7 +289,6 @@ function calcularResumenHorizontes(enlaces, pesosCriterios = {}) {
   });
 
   const pesoDeLista = lista => lista.reduce((acc, e) => acc + pesoDeCriterio(e.destino, pesosCriterios), 0);
-
   const pesoTotal = pesoDeLista(grupos.en_contra) + pesoDeLista(grupos.neutral) + pesoDeLista(grupos.a_favor);
 
   const conPorcentaje = lista => {
